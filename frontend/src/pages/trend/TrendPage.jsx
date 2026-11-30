@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react'
 import useSearchHistory from '../../hooks/useSearchHistory'
 import { useSearchNaverNews } from '../../hooks/useSearchNaverNews'
 import { useGetNaverNews } from '../../hooks/useGetNaverNews'
-import { analyzeNewsKeywords } from '../../utils/analyzeNewsKeywords'
+import { analyzeKeywordRanking } from '../../utils/analyzeNewsKeywords'
 
 const EMPTY_NEWS = []
 
@@ -40,44 +40,36 @@ const TrendPage = () => {
 
   // 전체 뉴스 키워드 분석 상태
   const [topKeywords, setTopKeywords] = useState([])
+  const [articleCount, setArticleCount] = useState(0)
+  const [sampleCount, setSampleCount] = useState(0)
   const [isAnalyzingKeywords, setIsAnalyzingKeywords] = useState(false)
 
-  // 전체 뉴스 주요 키워드 TOP 5
+  // 전체 뉴스 주요 키워드 TOP 10
   useEffect(() => {
-    let cancelled = false
-
-    const analyzeKeywords = async () => {
-      if (allNews.length === 0) {
-        setTopKeywords([])
-        setIsAnalyzingKeywords(false)
-        return
-      }
-
-      setIsAnalyzingKeywords(true)
-
-      try {
-        const result = await analyzeNewsKeywords(allNews)
-
-        if (!cancelled) {
-          setTopKeywords(result)
-        }
-      } catch (error) {
-        console.error('뉴스 키워드 분석 실패:', error)
-
-        if (!cancelled) {
-          setTopKeywords([])
-        }
-      } finally {
-        if (!cancelled) {
-          setIsAnalyzingKeywords(false)
-        }
-      }
+    if (allNews.length === 0) {
+      setTopKeywords([])
+      setArticleCount(0)
+      setSampleCount(0)
+      setIsAnalyzingKeywords(false)
+      return
     }
 
-    analyzeKeywords()
+    setIsAnalyzingKeywords(true)
 
-    return () => {
-      cancelled = true
+    try {
+      const result = analyzeKeywordRanking(allNews)
+
+      setTopKeywords(result.rankings)
+      setArticleCount(result.articleCount)
+      setSampleCount(result.sampleCount)
+    } catch (error) {
+      console.error('뉴스 키워드 분석 실패:', error)
+
+      setTopKeywords([])
+      setArticleCount(0)
+      setSampleCount(0)
+    } finally {
+      setIsAnalyzingKeywords(false)
     }
   }, [allNews])
 
@@ -342,15 +334,15 @@ const TrendPage = () => {
         )}
       </section>
 
-      {/* 전체 뉴스 키워드 TOP 5 */}
+      {/* 전체 뉴스 키워드 TOP 10 */}
       <section className="mt-10 rounded-xl border border-gray-200 bg-white p-6">
         <div>
           <h2 className="text-lg font-bold text-gray-900">
-            전체 뉴스 키워드 TOP 5
+            전체 뉴스 키워드 TOP 10
           </h2>
 
           <p className="mt-2 text-sm text-gray-500">
-            전체 뉴스의 제목과 설명을 분석한 주요 키워드입니다.
+            뉴스 제목과 설명을 분석해 주요 키워드를 추출합니다.
           </p>
         </div>
 
@@ -380,40 +372,45 @@ const TrendPage = () => {
           !isAnalyzingKeywords &&
           topKeywords.length > 0 && (
             <div className="mt-8 space-y-6">
-              {topKeywords.map((item, index) => (
-                <div key={item.keyword}>
-                  <div className="mb-2 flex items-center justify-between">
-                    <div className="flex items-center gap-3">
-                      <span className="text-sm font-bold text-gray-400">
-                        0{index + 1}
-                      </span>
+              {topKeywords.map((item) => {
+                const percentage =
+                  (item.score / topKeywords[0].score) * 100
 
-                      <span className="font-semibold text-gray-800">
-                        {item.keyword}
+                return (
+                  <div key={item.keyword}>
+                    <div className="mb-2 flex items-center justify-between gap-3">
+                      <div className="flex min-w-0 items-center gap-3">
+                        <span className="text-sm font-bold text-gray-400">
+                          {String(item.rank).padStart(2, '0')}
+                        </span>
+
+                        <span className="break-words font-semibold text-gray-800">
+                          {item.keyword}
+                        </span>
+                      </div>
+
+                      <span className="shrink-0 text-sm font-semibold text-gray-600">
+                        {item.articleCount}개 기사
                       </span>
                     </div>
 
-                    <span className="text-sm font-semibold text-gray-600">
-                      {item.count}건
-                    </span>
+                    <div className="h-3 overflow-hidden rounded-full bg-gray-100">
+                      <div
+                        className="h-full rounded-full bg-blue-600 transition-all duration-500"
+                        style={{
+                          width: `${percentage}%`,
+                        }}
+                      />
+                    </div>
                   </div>
-
-                  <div className="h-3 overflow-hidden rounded-full bg-gray-100">
-                    <div
-                      className="h-full rounded-full bg-blue-600 transition-all duration-500"
-                      style={{
-                        width: `${(item.count / topKeywords[0].count) * 100}%`,
-                      }}
-                    />
-                  </div>
-                </div>
-              ))}
+                )
+              })}
             </div>
           )}
 
         <p className="mt-6 text-xs text-gray-400">
-          ※ 한 뉴스에서 동일 키워드는 한 번만 집계합니다.
-          뉴스 제목과 설명에 등장한 단어의 빈도를 기준으로 합니다.
+          ※ 최대 {sampleCount}개 뉴스 중 중복 기사를 제외한 {articleCount}개 기사를 분석합니다.
+          제목 키워드는 2점, 설명 키워드는 1점으로 가중치를 적용합니다.
         </p>
       </section>
 
