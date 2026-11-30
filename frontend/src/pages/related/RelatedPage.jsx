@@ -2,13 +2,8 @@
 import { useMemo } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useGetNaverNews } from '../../hooks/useGetNaverNews';
-import { analyzeKeywordRanking } from '../../utils/keywordRanking';
+import { analyzeKeywordRanking, toPlainText } from '../top_10/topTenRanking';
 
-// 뉴스에 포함된 HTML 태그를 제거하고 텍스트 추출
-const toPlainText = (value) => {
-  const doc = new DOMParser().parseFromString(value ?? '', 'text/html');
-  return doc.body.textContent ?? '';
-};
 
 const RelatedPage = () => {
   const [searchParams] = useSearchParams();
@@ -19,7 +14,7 @@ const RelatedPage = () => {
     !keyword || searchParams.get('view') === 'select';
 
   // 네이버 뉴스 데이터 가져오기
-  const { data, isPending, isError } = useGetNaverNews();
+  const { data, isPending, isError, refetch, isFetching } = useGetNaverNews();
 
   // 전체 뉴스 목록
   const newsItems = data?.items ?? [];
@@ -52,10 +47,33 @@ const RelatedPage = () => {
 
 
   return (
-    <main className="p-8">
+    <main className="mx-auto max-w-4xl px-5 py-10 sm:px-8">
       <h1 className="text-2xl font-bold">
         {keyword || '키워드를 선택해주세요'}
       </h1>
+
+      {isError && (
+        <div
+          role="alert"
+          className="mt-4 rounded-lg border border-red-200 bg-red-50 p-4"
+        >
+          <p className="text-sm text-red-700">
+            뉴스 데이터를 불러오지 못했습니다.
+          </p>
+
+          <button
+            type="button"
+            onClick={() => refetch()}
+            disabled={isFetching}
+            className="mt-3 rounded border border-gray-300 bg-white px-4 py-2 text-sm text-gray-800 hover:bg-gray-100 disabled:opacity-50"
+          >
+            {isFetching ? '불러오는 중...' : '다시 시도'}
+          </button>
+        </div>
+      )}
+
+      {!isError && (
+        <>
 
       {showKeywordButtons && (
         <div className="mt-4">
@@ -66,12 +84,6 @@ const RelatedPage = () => {
           {isPending && (
             <p className="text-sm text-gray-500">
               TOP10 키워드를 불러오는 중입니다.
-            </p>
-          )}
-
-          {isError && (
-            <p className="text-sm text-red-600">
-              TOP10 키워드를 불러오지 못했습니다.
             </p>
           )}
 
@@ -104,8 +116,6 @@ const RelatedPage = () => {
         <p>먼저 키워드를 선택해주세요.</p>
       ) : isPending ? (
         <p>뉴스를 불러오는 중입니다.</p>
-      ) : isError ? (
-        <p>뉴스를 가져오지 못했습니다.</p>
       ) : relatedNews.length === 0 ? (
         <p>관련 뉴스가 없습니다.</p>
       ) : (
@@ -144,8 +154,6 @@ const RelatedPage = () => {
         <p>먼저 키워드를 선택해주세요.</p>
       ) : isPending ? (
         <p>연관 키워드를 불러오는 중입니다.</p>
-      ) : isError ? (
-        <p>연관 키워드를 가져오지 못했습니다.</p>
       ) : relatedKeywords.length === 0 ? (
         <p>연관 키워드가 없습니다.</p>
       ) : (
@@ -166,6 +174,8 @@ const RelatedPage = () => {
       ))}
         </div>
       )}
+      </>
+    )}
     </main>
   );
 };
