@@ -1,7 +1,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { analyzeKeywordRanking, toPlainText } from '../src/utils/keywordRanking.js'
+import { analyzeKeywordRanking, toPlainText } from '../src/pages/top_10/topTenRanking.js'
 import { newsFixture } from './fixtures/news.js'
+import { analyzeKeywordRanking as analyzeRelated } from '../src/utils/keywordRanking.js'
+import { analyzeKeywordRanking as analyzeLegacy } from './fixtures/legacyKeywordRanking.js'
+import { qualitySamples, toNewsItems } from './fixtures/qualityNews.js'
 
 const analyze = (items) => analyzeKeywordRanking(items).rankings
 
@@ -78,10 +81,61 @@ test('비정상 기사와 필드 무시', () => {
 })
 
 test('최대 100개만 사용하고 원본 불변', () => {
-  const items = Array.from({ length: 101 }, (_, index) => ({ title: `topic${index}` }))
+  const items = Array.from({ length: 10_000 }, (_, index) => ({ title: `topic${index}` }))
   const original = structuredClone(items)
   const result = analyzeKeywordRanking(items)
   assert.equal(result.sampleCount, 100)
   assert.equal(result.articleCount, 100)
   assert.deepEqual(items, original)
+})
+
+test('날짜·시간·출처·일반 표현 제외, 고유명사와 혼합 키워드 유지', () => {
+  const result = analyze([{ title: '[서울=연합뉴스] 김기자 기자 = 28일 11월 10시 30분 오전 대표가 열린', description: '서울 삼성전자와 한국은행은 김민수를 AI는 G20 5G 2차전지가' }])
+  assert.deepEqual(result.map(({ keyword }) => keyword).sort(),
+    ['서울', '삼성전자', '한국은행', '김민수', 'ai', 'g20', '5g', '2차전지'].sort())
+})
+
+test('조사와 닮은 고유명사 끝 음절을 보존한다', () => {
+  const result = analyze([{ title: '김하늘 서울대학교 경기도 한가람 상하이' }])
+  assert.deepEqual(result.map(({ keyword }) => keyword).sort(),
+    ['김하늘', '서울대학교', '경기도', '한가람', '상하이'].sort())
+})
+
+test('강조 태그로 분리된 기관명과 하이픈 혼합어를 보존한다', () => {
+  const rows = analyze([{ title: '<b>과학기술</b>정보통신부는 ＧＰＴ-５가 2026-11-30 09:30에 &lt;script&gt;광고&lt;/script&gt; [스포츠 뉴스]' }])
+  assert.deepEqual(rows.map(({ keyword }) => keyword), ['gpt-5', '과학기술정보통신부', '스포츠'])
+})
+
+test('제목 앞 사진 분류 표기와 연락처만 제거하고 본문 포토 기술은 보존한다', () => {
+  const items = [
+    { title: '[포토] 반도체', description: '포토 기술 contact@example.test https://example.test/source' },
+    { title: '---' },
+  ]
+  const result = analyzeKeywordRanking(items)
+  assert.equal(result.articleCount, 1)
+  assert.deepEqual(result.rankings.map(({ keyword, score }) => [keyword, score]),
+    [['반도체', 2], ['기술', 1], ['포토', 1]])
+})
+
+test('URL과 제목 중복이 연결되어도 대표 기사와 순위가 입력 순서에 의존하지 않는다', () => {
+  const items = [
+    { title: '반도체 성장', link: 'https://example.test/a#top' },
+    { title: '다른 제목', link: 'https://example.test/a' },
+    { title: '반도체 성장!', description: '산업 투자', link: 'https://example.test/b' },
+  ]
+  const result = analyzeKeywordRanking(items)
+  assert.equal(result.articleCount, 1)
+  assert.ok(result.rankings.some(({ keyword }) => keyword === '투자'))
+  assert.deepEqual(result, analyzeKeywordRanking(items.slice().reverse()))
+})
+
+test('서로 다른 제목의 공백 차이만으로 별개 기사를 합치지 않는다', () => {
+  assert.equal(analyzeKeywordRanking([{ title: '한국 은행 발표' }, { title: '한국은행 발표' }]).articleCount, 2)
+})
+
+test('관련 뉴스의 기존 분석은 중간보고서 정책을 유지한다', () => {
+  for (const sample of Object.values(qualitySamples)) {
+    const items = toNewsItems(sample)
+    assert.deepEqual(analyzeRelated(items), analyzeLegacy(items))
+  }
 })
